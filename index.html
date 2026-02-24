@@ -40,8 +40,8 @@
       </div>
     </div>
 
-    <label>利津话原句（必填）</label>
-    <textarea id="dialect" placeholder="写方言原话"></textarea>
+    <label>利津话原句（可选：有音频时可留空）</label>
+    <textarea id="dialect" placeholder="可留空；建议有条件就补关键词"></textarea>
 
     <label>普通话意思（必填）</label>
     <textarea id="mandarin" placeholder="写普通话对应意思"></textarea>
@@ -141,7 +141,13 @@ async function addEntry(){
   const mandarin=document.getElementById('mandarin').value.trim();
   const notes=document.getElementById('notes').value.trim();
   const f=document.getElementById('audio').files[0];
-  if(!dialect||!mandarin){alert('“利津话原句”和“普通话意思”必填');return;}
+  const hasAudioUpload = !!f;
+  const hasRecordedAudio = !!recBlob;
+  if(!mandarin){alert('“普通话意思”必填');return;}
+  if(!dialect && !(hasAudioUpload || hasRecordedAudio)){
+    alert('请至少提供“利津话原句”或“音频”其中一种');
+    return;
+  }
 
   const entry={
     id:Date.now()+"_"+Math.random().toString(36).slice(2,7),
