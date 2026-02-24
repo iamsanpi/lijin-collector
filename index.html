@@ -1,0 +1,211 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>利津话语料录入台</title>
+  <style>
+    body{font-family:system-ui,-apple-system,Segoe UI,Roboto,Helvetica,Arial,sans-serif;max-width:980px;margin:24px auto;padding:0 12px}
+    h1{font-size:22px;margin:0 0 12px}
+    .card{border:1px solid #ddd;border-radius:10px;padding:12px;margin:10px 0}
+    label{display:block;font-size:13px;color:#333;margin:8px 0 4px}
+    input,textarea,select,button{font-size:14px}
+    input,textarea,select{width:100%;padding:8px;border:1px solid #ccc;border-radius:8px;box-sizing:border-box}
+    textarea{min-height:72px}
+    .row{display:grid;grid-template-columns:1fr 1fr;gap:10px}
+    .actions{display:flex;gap:8px;flex-wrap:wrap;margin-top:10px;align-items:center}
+    button{padding:8px 12px;border:1px solid #999;background:#fff;border-radius:8px;cursor:pointer}
+    button.primary{background:#111;color:#fff;border-color:#111}
+    table{width:100%;border-collapse:collapse;font-size:13px}
+    th,td{border:1px solid #ddd;padding:6px;vertical-align:top}
+    th{background:#f8f8f8}
+    .small{font-size:12px;color:#666}
+    .status{font-size:12px;padding:4px 8px;border-radius:999px;border:1px solid #ddd}
+    .rec{color:#b10000;border-color:#b10000}
+  </style>
+</head>
+<body>
+  <h1>利津话语料录入台</h1>
+  <div class="small">用途：录入「方言原句 → 普通话释义」，并绑定音频。数据保存在浏览器本地，可导出 JSON/CSV 发给我。</div>
+
+  <div class="card">
+    <div class="row">
+      <div>
+        <label>说话人（可选）</label>
+        <input id="speaker" placeholder="如：男/女/老人/青年" />
+      </div>
+      <div>
+        <label>场景（可选）</label>
+        <input id="scene" placeholder="如：家常/买菜/工作" />
+      </div>
+    </div>
+
+    <label>利津话原句（必填）</label>
+    <textarea id="dialect" placeholder="写方言原话"></textarea>
+
+    <label>普通话意思（必填）</label>
+    <textarea id="mandarin" placeholder="写普通话对应意思"></textarea>
+
+    <label>备注（可选）</label>
+    <input id="notes" placeholder="如：关键词、发音提示、地名等" />
+
+    <label>音频文件（可选，上传）</label>
+    <input id="audio" type="file" accept="audio/*" />
+
+    <label>或直接录音（推荐）</label>
+    <div class="actions">
+      <button id="btnStart" onclick="startRec()">开始录音</button>
+      <button id="btnStop" onclick="stopRec()" disabled>停止录音</button>
+      <span id="recState" class="status">未录音</span>
+    </div>
+    <audio id="recPreview" controls style="width:100%;margin-top:8px;display:none"></audio>
+
+    <div class="actions">
+      <button class="primary" onclick="addEntry()">添加一条</button>
+      <button onclick="exportJSON()">导出 JSON</button>
+      <button onclick="exportCSV()">导出 CSV</button>
+      <button onclick="clearAll()">清空全部</button>
+    </div>
+  </div>
+
+  <div class="card">
+    <div class="actions">
+      <input id="importFile" type="file" accept="application/json" />
+      <button onclick="importJSON()">导入 JSON</button>
+    </div>
+    <table id="tbl">
+      <thead>
+        <tr>
+          <th>#</th>
+          <th>方言</th>
+          <th>普通话</th>
+          <th>说话人/场景</th>
+          <th>音频</th>
+          <th>操作</th>
+        </tr>
+      </thead>
+      <tbody></tbody>
+    </table>
+  </div>
+
+<script>
+const KEY='lijin_corpus_v2';
+let data=JSON.parse(localStorage.getItem(KEY)||'[]');
+let mediaRecorder=null, recChunks=[], recBlob=null, recMime='audio/webm';
+
+function save(){localStorage.setItem(KEY,JSON.stringify(data));render();}
+function esc(s){return (s||'').replace(/[&<>\"]/g,m=>({"&":"&amp;","<":"&lt;",">":"&gt;","\"":"&quot;"}[m]));}
+
+async function startRec(){
+  try{
+    const stream=await navigator.mediaDevices.getUserMedia({audio:true});
+    recChunks=[];
+    recMime = MediaRecorder.isTypeSupported('audio/webm;codecs=opus') ? 'audio/webm;codecs=opus' : 'audio/webm';
+    mediaRecorder=new MediaRecorder(stream,{mimeType:recMime});
+    mediaRecorder.ondataavailable=e=>{ if(e.data?.size) recChunks.push(e.data); };
+    mediaRecorder.onstop=()=>{
+      recBlob=new Blob(recChunks,{type:recMime});
+      const url=URL.createObjectURL(recBlob);
+      const ap=document.getElementById('recPreview');
+      ap.src=url; ap.style.display='block';
+      setState('录音完成，可添加', false);
+      stream.getTracks().forEach(t=>t.stop());
+    };
+    mediaRecorder.start();
+    document.getElementById('btnStart').disabled=true;
+    document.getElementById('btnStop').disabled=false;
+    setState('录音中…', true);
+  }catch(e){ alert('无法开始录音：请允许麦克风权限'); }
+}
+
+function stopRec(){
+  if(mediaRecorder && mediaRecorder.state!=='inactive') mediaRecorder.stop();
+  document.getElementById('btnStart').disabled=false;
+  document.getElementById('btnStop').disabled=true;
+}
+
+function setState(text,isRec){
+  const s=document.getElementById('recState');
+  s.textContent=text;
+  s.className='status'+(isRec?' rec':'');
+}
+
+function blobToDataURL(blob){
+  return new Promise((resolve,reject)=>{const r=new FileReader();r.onload=()=>resolve(r.result);r.onerror=reject;r.readAsDataURL(blob);});
+}
+
+async function addEntry(){
+  const speaker=document.getElementById('speaker').value.trim();
+  const scene=document.getElementById('scene').value.trim();
+  const dialect=document.getElementById('dialect').value.trim();
+  const mandarin=document.getElementById('mandarin').value.trim();
+  const notes=document.getElementById('notes').value.trim();
+  const f=document.getElementById('audio').files[0];
+  if(!dialect||!mandarin){alert('“利津话原句”和“普通话意思”必填');return;}
+
+  const entry={
+    id:Date.now()+"_"+Math.random().toString(36).slice(2,7),
+    speaker,scene,dialect,mandarin,notes,
+    audioName:'',audioType:'',audioData:null,
+    createdAt:new Date().toISOString()
+  };
+
+  if(f){
+    entry.audioName=f.name; entry.audioType=f.type || 'audio/*';
+    entry.audioData=await blobToDataURL(f);
+  }else if(recBlob){
+    entry.audioName=`record-${new Date().toISOString().replace(/[:.]/g,'-')}.webm`;
+    entry.audioType=recMime;
+    entry.audioData=await blobToDataURL(recBlob);
+  }
+
+  data.unshift(entry); save(); resetForm();
+}
+
+function resetForm(){
+  ['speaker','scene','dialect','mandarin','notes','audio'].forEach(id=>document.getElementById(id).value='');
+  recBlob=null;
+  const ap=document.getElementById('recPreview'); ap.removeAttribute('src'); ap.style.display='none';
+  setState('未录音', false);
+}
+
+function del(id){if(!confirm('确认删除这条？'))return;data=data.filter(x=>x.id!==id);save();}
+
+function render(){
+  const tb=document.querySelector('#tbl tbody');
+  tb.innerHTML=data.map((x,i)=>`<tr>
+    <td>${i+1}</td>
+    <td>${esc(x.dialect)}<div class='small'>${esc(x.notes||'')}</div></td>
+    <td>${esc(x.mandarin)}</td>
+    <td>${esc((x.speaker||'-')+' / '+(x.scene||'-'))}</td>
+    <td>${x.audioData?`<audio controls src='${x.audioData}'></audio><div class='small'>${esc(x.audioName||'')}</div>`:'-'}</td>
+    <td><button onclick="del('${x.id}')">删除</button></td>
+  </tr>`).join('');
+}
+
+function dl(name,text,type){
+  const a=document.createElement('a');
+  a.href=URL.createObjectURL(new Blob([text],{type}));
+  a.download=name; a.click(); URL.revokeObjectURL(a.href);
+}
+function exportJSON(){dl('lijin-corpus.json',JSON.stringify(data,null,2),'application/json');}
+function toCSV(rows){
+  const header=['id','createdAt','speaker','scene','dialect','mandarin','notes','audioName'];
+  const escCSV=v=>'"'+String(v??'').replace(/"/g,'""')+'"';
+  return [header.join(','),...rows.map(r=>header.map(h=>escCSV(r[h])).join(','))].join('\n');
+}
+function exportCSV(){dl('lijin-corpus.csv',toCSV(data),'text/csv;charset=utf-8');}
+
+function importJSON(){
+  const f=document.getElementById('importFile').files[0];
+  if(!f){alert('先选择 JSON 文件');return;}
+  const rd=new FileReader();
+  rd.onload=()=>{try{const arr=JSON.parse(rd.result);if(!Array.isArray(arr))throw new Error('格式错误');data=arr;save();alert('导入成功');}catch(e){alert('导入失败：'+e.message)}};
+  rd.readAsText(f,'utf-8');
+}
+function clearAll(){if(!confirm('确认清空全部数据？'))return;data=[];save();}
+
+render();
+</script>
+</body>
+</html>
