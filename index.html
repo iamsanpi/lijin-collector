@@ -62,6 +62,7 @@
 
     <div class="actions">
       <button class="primary" onclick="addEntry()">添加一条</button>
+      <button onclick="shareJSONToTelegram()">一键发到Telegram</button>
       <button onclick="exportJSON()">导出 JSON</button>
       <button onclick="exportCSV()">导出 CSV</button>
       <button onclick="clearAll()">清空全部</button>
@@ -201,6 +202,31 @@ function toCSV(rows){
   return [header.join(','),...rows.map(r=>header.map(h=>escCSV(r[h])).join(','))].join('\n');
 }
 function exportCSV(){dl('lijin-corpus.csv',toCSV(data),'text/csv;charset=utf-8');}
+
+async function shareJSONToTelegram(){
+  if(!data.length){alert('暂无数据可发送');return;}
+  const json=JSON.stringify(data,null,2);
+  const fileName=`lijin-corpus-${new Date().toISOString().slice(0,10)}.json`;
+  const file=new File([json],fileName,{type:'application/json'});
+
+  if(navigator.canShare && navigator.canShare({files:[file]})){
+    try{
+      await navigator.share({
+        title:'利津话语料',
+        text:'请发给皮皮虾（Telegram）处理语料。',
+        files:[file]
+      });
+      return;
+    }catch(e){
+      // 用户取消分享时静默
+      if((e && e.name) === 'AbortError') return;
+    }
+  }
+
+  // 兼容不支持文件分享的浏览器：退化为下载
+  dl(fileName,json,'application/json');
+  alert('当前浏览器不支持一键分享文件，已自动下载 JSON，请在 Telegram 手动发送给我。');
+}
 
 function importJSON(){
   const f=document.getElementById('importFile').files[0];
